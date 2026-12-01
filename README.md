@@ -82,7 +82,10 @@ A custom `runtime.imageRef` must be hosted on `registry.depot.dev` on either arc
 
 ### Kernel
 
-Sandboxes don't expose hardware nested virtualization, so the default guest kernel has no usable `/dev/kvm`. Set `runtime.kernel` to `'pvm'` to boot a different guest kernel that provides a working `/dev/kvm` without it, for tools that need KVM such as the Android emulator or a microVM.
+`runtime.kernel` boots a sandbox with a different guest kernel option. Leaving it out keeps the default kernel, and nothing else about the sandbox changes.
+
+- `'pvm'`: sandboxes don't expose hardware nested virtualization, so the default kernel has no usable `/dev/kvm`. The PVM kernel provides a working `/dev/kvm` without it, for tools that need KVM such as the Android emulator or a microVM. x86-64 only.
+- `'android'`: the default kernel, started with the settings Android containers need (pressure stall information and the IPv6 stack on). Use it to run Android as a container.
 
 ```typescript
 import {createClient, Sandbox} from '@depot/sandbox'
@@ -97,12 +100,12 @@ console.log(await kvm.stdout())
 await sandbox.stop()
 ```
 
-`kernel` is separate from the image: `{kernel: 'pvm'}` boots Depot's default image on the PVM kernel, and `{imageRef: '...', kernel: 'pvm'}` boots your own. Leaving it out keeps the default kernel, and nothing else about the sandbox changes.
+`kernel` is separate from the image: `{kernel: 'pvm'}` boots Depot's default image on the PVM kernel, and `{imageRef: '...', kernel: 'pvm'}` boots your own. `sandbox.runtime.kernel` reports the option a sandbox runs, and is `undefined` on the default kernel.
 
-- **x86-64 only:** there is no PVM kernel for `arm64`.
-- **Limited availability:** the option is enabled per organization. Contact Depot to have it turned on.
-- **Rejections:** when the organization isn't enabled, or the sandbox asks for `arm64`, `Sandbox.create` fails with a `ConnectError` that carries the API's explanation in `rawMessage`. It never falls back to the default kernel.
-- **Performance:** in Depot's measurements on AMD hosts, commands run directly in the sandbox were not measurably slower on this kernel. Inside a nested guest (4 vCPUs, compared with the same benchmark run directly in a sandbox), CPU-bound work ran at the same speed (0.97x the time), but work that enters the guest kernel often was slower: about 2x for `stat` and small file writes, 5x to 6x for a minimal system call and for page faults, and about 8x for `fork`. Intel hosts were not measured.
+- **Limited availability:** each option is enabled per organization. Contact Depot to have it turned on.
+- **Rejections:** `Sandbox.create` fails with a `ConnectError` that carries the API's explanation in `rawMessage`: `FailedPrecondition` when the option isn't enabled for the organization, `InvalidArgument` when `'pvm'` is combined with `arm64`. It never falls back to the default kernel.
+- **Snapshots:** a sandbox created from a [snapshot](#snapshots) boots the default kernel unless you set `kernel` again.
+- **PVM performance:** in Depot's measurements on AMD hosts, commands run directly in the sandbox were not measurably slower on the PVM kernel. Inside a nested guest (4 vCPUs, compared with the same benchmark run directly in a sandbox), CPU-bound work ran at the same speed (0.97x the time), but work that enters the guest kernel often was slower: about 2x for `stat` and small file writes, 5x to 6x for a minimal system call and for page faults, and about 8x for `fork`. Intel hosts were not measured.
 
 ### Snapshots
 

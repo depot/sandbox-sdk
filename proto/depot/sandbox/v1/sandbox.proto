@@ -122,16 +122,6 @@ enum Architecture {
   ARCHITECTURE_ARM64 = 2;
 }
 
-// Guest kernel a sandbox boots.
-enum Kernel {
-  // Default zero value: the default guest kernel.
-  KERNEL_UNSPECIFIED = 0;
-  // A kernel that provides a working /dev/kvm without hardware nested
-  // virtualization. x86-64 only, and limited to organizations it is enabled
-  // for; otherwise the create fails.
-  KERNEL_PVM = 1;
-}
-
 // Compute resources for a sandbox. Every field is optional; leave a field unset
 // to take the server's default for that dimension. The defaults are currently
 // chosen by the server and not pinned here.
@@ -157,10 +147,29 @@ message Runtime {
     // An OCI image reference to boot the sandbox from.
     string image_ref = 2;
   }
-  // Guest kernel to boot. Independent of the `runtime` choice above: set it
-  // alone to boot the default image on that kernel. Leave unset for the
-  // default kernel.
+  // Guest kernel option to boot the sandbox with. Leave unset for the default
+  // kernel. Every option is in limited availability: a create request that sets
+  // one is rejected with FailedPrecondition when the organization does not have
+  // access to it. `KERNEL_PVM` is x86-64 only and is rejected with
+  // InvalidArgument when `architecture` is ARM64. A sandbox created from a
+  // snapshot does not take the kernel option of the snapshot's source sandbox;
+  // set it again on the create request.
   Kernel kernel = 3;
+}
+
+// Guest kernel option a sandbox boots with.
+enum Kernel {
+  // Default zero value. On a create request it means the default kernel; a
+  // returned sandbox carries it when it runs the default kernel.
+  KERNEL_UNSPECIFIED = 0;
+  // A kernel that provides `/dev/kvm` inside the sandbox without hardware
+  // nested virtualization, so software that needs KVM, such as the Android
+  // emulator, can run. x86-64 only.
+  KERNEL_PVM = 1;
+  // The default kernel started with the settings Android containers need:
+  // pressure stall information and the IPv6 stack are both on. Use it to run
+  // Android as a container.
+  KERNEL_ANDROID = 2;
 }
 
 // A sandbox and its current state, as returned by the lifecycle methods. Field

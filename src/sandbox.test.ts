@@ -443,7 +443,8 @@ function assertSandboxTypeContract(sandbox: Sandbox, client: SandboxClient): voi
   void Sandbox.create(client, {runtime: {named: 'node24', kernel: 'pvm'}})
   // @ts-expect-error a runtime must choose an image, a kernel, or both
   void Sandbox.create(client, {runtime: {}})
-  // @ts-expect-error 'pvm' is the only kernel
+  void Sandbox.create(client, {runtime: {kernel: 'android'}})
+  // @ts-expect-error not a kernel option
   void Sandbox.create(client, {runtime: {kernel: 'default'}})
 }
 
@@ -589,6 +590,10 @@ test('Sandbox.create sends the kernel alone or with either image choice', async 
   await Sandbox.create(recording.client, {runtime: {named: 'node24', kernel: 'pvm'}})
   assert.deepEqual(sent()?.runtime, {case: 'named', value: 'node24'})
   assert.equal(sent()?.kernel, KernelProto.PVM)
+
+  await Sandbox.create(recording.client, {runtime: {kernel: 'android'}})
+  assert.equal(sent()?.kernel, KernelProto.ANDROID)
+  assert.equal(createRequestHex(recording), '1a021802')
 })
 
 test('Sandbox.create rejects an unknown kernel before any RPC', async () => {
@@ -610,6 +615,10 @@ test('sandbox.runtime reports the kernel only when the server returns one', asyn
   const imageRef = {case: 'imageRef', value: 'img'} as const
   assert.deepEqual(await runtimeOf({kernel: KernelProto.PVM}), {kernel: 'pvm'})
   assert.deepEqual(await runtimeOf({runtime: imageRef, kernel: KernelProto.PVM}), {imageRef: 'img', kernel: 'pvm'})
+  assert.deepEqual(await runtimeOf({runtime: imageRef, kernel: KernelProto.ANDROID}), {
+    imageRef: 'img',
+    kernel: 'android',
+  })
   assert.deepEqual(await runtimeOf({runtime: imageRef}), {imageRef: 'img'})
   assert.deepEqual(await runtimeOf({runtime: imageRef, kernel: 99 as KernelProto}), {imageRef: 'img'})
   assert.equal(await runtimeOf({}), undefined)
@@ -618,8 +627,14 @@ test('sandbox.runtime reports the kernel only when the server returns one', asyn
 
 test('Sandbox.create surfaces the API message when the kernel request is rejected', {timeout: 10_000}, async () => {
   const rejections = [
-    new ConnectError('the PVM kernel is not enabled for this organization', Code.FailedPrecondition),
-    new ConnectError('the PVM kernel is only available on amd64', Code.InvalidArgument),
+    new ConnectError(
+      'runtime.kernel: The PVM kernel (kernel: pvm) was requested, but it is in limited availability and is not enabled for this organization. Contact https://depot.dev/help to request access, or remove the kernel option to use the default kernel.',
+      Code.FailedPrecondition,
+    ),
+    new ConnectError(
+      'runtime.kernel: The PVM kernel (kernel: pvm) was requested, but it is only available on x86-64 (amd64) machines and this one is not. Use an amd64 machine or image, or remove the kernel option to use the default kernel.',
+      Code.InvalidArgument,
+    ),
   ]
   let next = new ConnectError('unset', Code.Unknown)
   const adapter = connectNodeAdapter({

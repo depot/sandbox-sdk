@@ -63,13 +63,15 @@ export interface Resources {
 }
 
 /**
- * A non-default guest kernel for a sandbox.
+ * A non-default guest kernel option for a sandbox. Each is in limited
+ * availability: create fails for organizations it isn't enabled for.
  *
- * `'pvm'` boots a kernel that provides a working `/dev/kvm` without hardware
- * nested virtualization. It is x86-64 only and in limited availability:
- * create fails for `arm64` and for organizations it isn't enabled for.
+ * - `'pvm'` boots a kernel that provides a working `/dev/kvm` without hardware
+ *   nested virtualization. x86-64 only: create fails for `arm64`.
+ * - `'android'` boots the default kernel with the settings Android containers
+ *   need (pressure stall information and the IPv6 stack on).
  */
-export type Kernel = 'pvm'
+export type Kernel = 'pvm' | 'android'
 
 /**
  * Selects which runtime a sandbox boots into: an image, a guest kernel, or
