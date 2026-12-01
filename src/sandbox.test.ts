@@ -1,6 +1,6 @@
 import {create, toBinary, type MessageInitShape} from '@bufbuild/protobuf'
 import {timestampFromDate} from '@bufbuild/protobuf/wkt'
-import type {ServiceImpl} from '@connectrpc/connect'
+import {Code, ConnectError, type ServiceImpl} from '@connectrpc/connect'
 import {connectNodeAdapter} from '@connectrpc/connect-node'
 import {encodeEnvelope} from '@connectrpc/connect/protocol'
 import assert from 'node:assert'
@@ -10,7 +10,7 @@ import http2 from 'node:http2'
 import type {AddressInfo} from 'node:net'
 import test from 'node:test'
 import {fileURLToPath} from 'node:url'
-import type {SandboxClient} from './client.js'
+import {createClient, type SandboxClient} from './client.js'
 import {FileSystem} from './filesystem.js'
 import {
   SandboxCommandExecutionEvent_FinishedSchema,
@@ -21,8 +21,10 @@ import {
 import type {SnapshotRef as SnapshotRefProto} from './gen/depot/sandbox/v1/refs_pb.js'
 import {
   Architecture as ArchitectureProto,
+  CreateSandboxRequestSchema,
   CreateSandboxResponseSchema,
   GetSandboxResponseSchema,
+  Kernel as KernelProto,
   ListSandboxesResponseSchema,
   SandboxSchema,
   SandboxService,
@@ -30,6 +32,7 @@ import {
   SetSandboxTimeoutResponseSchema,
   SnapshotSandboxResponseSchema,
   StopSandboxResponseSchema,
+  type Runtime as RuntimeProto,
   type SandboxConfiguration as SandboxConfigurationProto,
   type Sandbox as SandboxProto,
 } from './gen/depot/sandbox/v1/sandbox_pb.js'
@@ -435,6 +438,14 @@ function assertSandboxTypeContract(sandbox: Sandbox, client: SandboxClient): voi
   void sandbox.fs()
   void Sandbox.create(client, {timeoutMinutes: 10})
   void sandbox.setTimeout({timeoutMinutes: 10})
+  void Sandbox.create(client, {runtime: {kernel: 'pvm'}})
+  void Sandbox.create(client, {runtime: {imageRef: 'registry.depot.dev/acme/app:1', kernel: 'pvm'}})
+  void Sandbox.create(client, {runtime: {named: 'node24', kernel: 'pvm'}})
+  // @ts-expect-error a runtime must choose an image, a kernel, or both
+  void Sandbox.create(client, {runtime: {}})
+  void Sandbox.create(client, {runtime: {kernel: 'android'}})
+  // @ts-expect-error not a kernel option
+  void Sandbox.create(client, {runtime: {kernel: 'default'}})
 }
 
 void assertSandboxTypeContract
@@ -525,6 +536,139 @@ test('Sandbox.create accepts a Snapshot or a snapshot id', async () => {
   }
   await Sandbox.create(recording.client, {snapshot})
   assert.deepEqual(snapshotOf(), {case: 'id', value: 'snap_obj'})
+})
+
+function createRequestHex(recording: FakeClient): string {
+  const request = recording.lastRequest('createSandbox') as MessageInitShape<typeof CreateSandboxRequestSchema>
+  return Buffer.from(toBinary(CreateSandboxRequestSchema, create(CreateSandboxRequestSchema, request))).toString('hex')
+}
+
+// Hex of the CreateSandboxRequest each call encoded to before `kernel` existed (f66cfe5).
+test('Sandbox.create without a kernel encodes the same request bytes as before the option existed', async () => {
+  const image = 'registry.depot.dev/acme/app:1'
+  const imageHex = '1a1f121d72656769737472792e6465706f742e6465762f61636d652f6170703a31'
+  const cases: [CreateSandboxOpts, string][] = [
+    [{}, ''],
+    [{runtime: {imageRef: image}}, imageHex],
+    [{runtime: {imageRef: image, kernel: undefined}}, imageHex],
+    [{runtime: {named: 'node24'}}, '1a080a066e6f64653234'],
+    [
+      {
+        name: 'n',
+        resources: {vcpus: 2, memoryMb: 4096, diskGb: 10},
+        runtime: {imageRef: image},
+        env: {A: 'b'},
+        timeoutMinutes: 30,
+        disableTailnet: true,
+        disableDepotCache: true,
+        architecture: 'amd64',
+        snapshot: 'snap_1',
+      },
+      `0a016e12070802108020180a${imageHex}22060a0141120162381e40015001580162080a06736e61705f31`,
+    ],
+  ]
+  for (const [opts, hex] of cases) {
+    const recording = fakeClient({createSandbox: () => createResponse(makeSandbox())})
+    await Sandbox.create(recording.client, opts)
+    assert.equal(createRequestHex(recording), hex)
+  }
+})
+
+test('Sandbox.create sends the kernel alone or with either image choice', async () => {
+  const recording = fakeClient({createSandbox: () => createResponse(makeSandbox())})
+  const sent = () => (recording.lastRequest('createSandbox') as {runtime?: RuntimeProto}).runtime
+
+  await Sandbox.create(recording.client, {runtime: {kernel: 'pvm'}})
+  assert.equal(sent()?.runtime.case, undefined, 'no image choice: the server boots its default image')
+  assert.equal(sent()?.kernel, KernelProto.PVM)
+  assert.equal(createRequestHex(recording), '1a021801')
+
+  await Sandbox.create(recording.client, {runtime: {imageRef: 'registry.depot.dev/acme/app:1', kernel: 'pvm'}})
+  assert.deepEqual(sent()?.runtime, {case: 'imageRef', value: 'registry.depot.dev/acme/app:1'})
+  assert.equal(sent()?.kernel, KernelProto.PVM)
+
+  await Sandbox.create(recording.client, {runtime: {named: 'node24', kernel: 'pvm'}})
+  assert.deepEqual(sent()?.runtime, {case: 'named', value: 'node24'})
+  assert.equal(sent()?.kernel, KernelProto.PVM)
+
+  await Sandbox.create(recording.client, {runtime: {kernel: 'android'}})
+  assert.equal(sent()?.kernel, KernelProto.ANDROID)
+  assert.equal(createRequestHex(recording), '1a021802')
+})
+
+test('Sandbox.create rejects an unknown kernel before any RPC', async () => {
+  const recording = fakeClient({createSandbox: () => createResponse(makeSandbox())})
+  for (const kernel of ['default', 'unspecified', 'kvm']) {
+    const runtime = {kernel} as unknown as CreateSandboxOpts['runtime']
+    await assert.rejects(Sandbox.create(recording.client, {runtime}), /unknown Kernel/)
+  }
+  assert.equal(recording.calls('createSandbox').length, 0)
+})
+
+test('sandbox.runtime reports the kernel only when the server returns one', async () => {
+  const runtimeOf = async (runtime: MessageInitShape<typeof SandboxSchema>['runtime']) => {
+    const recording = fakeClient({
+      getSandbox: () => create(GetSandboxResponseSchema, {sandbox: makeSandbox({runtime})}),
+    })
+    return (await Sandbox.get(recording.client, 'sbx_1')).runtime
+  }
+  const imageRef = {case: 'imageRef', value: 'img'} as const
+  assert.deepEqual(await runtimeOf({kernel: KernelProto.PVM}), {kernel: 'pvm'})
+  assert.deepEqual(await runtimeOf({runtime: imageRef, kernel: KernelProto.PVM}), {imageRef: 'img', kernel: 'pvm'})
+  assert.deepEqual(await runtimeOf({runtime: imageRef, kernel: KernelProto.ANDROID}), {
+    imageRef: 'img',
+    kernel: 'android',
+  })
+  assert.deepEqual(await runtimeOf({runtime: imageRef}), {imageRef: 'img'})
+  assert.deepEqual(await runtimeOf({runtime: imageRef, kernel: 99 as KernelProto}), {imageRef: 'img'})
+  assert.equal(await runtimeOf({}), undefined)
+  assert.equal(await runtimeOf(undefined), undefined)
+})
+
+test('Sandbox.create surfaces the API message when the kernel request is rejected', {timeout: 10_000}, async () => {
+  const rejections = [
+    new ConnectError(
+      'runtime.kernel: The PVM kernel (kernel: pvm) was requested, but it is in limited availability and is not enabled for this organization. Contact https://depot.dev/help to request access, or remove the kernel option to use the default kernel.',
+      Code.FailedPrecondition,
+    ),
+    new ConnectError(
+      'runtime.kernel: The Android kernel option (kernel: android) was requested, but it is in limited availability and is not enabled for this organization. Contact https://depot.dev/help to request access, or remove the kernel option to use the default kernel.',
+      Code.FailedPrecondition,
+    ),
+    new ConnectError(
+      'runtime.kernel: The PVM kernel (kernel: pvm) was requested, but it is only available on x86-64 (amd64) machines and this one is not. Use an amd64 machine or image, or remove the kernel option to use the default kernel.',
+      Code.InvalidArgument,
+    ),
+  ]
+  let next = new ConnectError('unset', Code.Unknown)
+  const adapter = connectNodeAdapter({
+    routes: (r) =>
+      r.service(SandboxService, {
+        createSandbox: () => {
+          throw next
+        },
+      }),
+  })
+  const sessions = new Set<http2.ServerHttp2Session>()
+  const server = http2.createServer(adapter).on('session', (session) => sessions.add(session))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const {port} = server.address() as AddressInfo
+  const client = createClient({token: 't', endpoint: `http://127.0.0.1:${port}`})
+  try {
+    for (const rejection of rejections) {
+      next = rejection
+      await assert.rejects(Sandbox.create(client, {runtime: {kernel: 'pvm'}}), (err: unknown) => {
+        assert.ok(err instanceof ConnectError)
+        assert.equal(err.code, rejection.code)
+        assert.equal(err.rawMessage, rejection.rawMessage)
+        assert.ok(err.message.includes(rejection.rawMessage))
+        return true
+      })
+    }
+  } finally {
+    for (const session of sessions) session.destroy()
+    server.close()
+  }
 })
 
 // Runs a script against a real HTTP/2 server in a child process and reports

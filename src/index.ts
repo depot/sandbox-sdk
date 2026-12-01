@@ -42,6 +42,7 @@ export {
 } from './tailnet.js'
 export type {
   Architecture,
+  Kernel,
   ListFilter,
   Pagination,
   PaginationResult,

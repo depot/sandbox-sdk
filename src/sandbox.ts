@@ -8,6 +8,7 @@ import type {SandboxCommandExecutionEvent} from './gen/depot/sandbox/v1/command_
 import {SnapshotRefSchema, type SnapshotRef as SnapshotRefProto} from './gen/depot/sandbox/v1/refs_pb.js'
 import {
   Architecture as ArchitectureProto,
+  Kernel as KernelProto,
   ListSandboxesRequest_FilterSchema,
   RuntimeSchema,
   SandboxConfigurationSchema,
@@ -23,6 +24,7 @@ import {SandboxLogs} from './logs.js'
 import {SandboxTailnet} from './tailnet.js'
 import type {
   Architecture,
+  Kernel,
   ListFilter,
   NetworkUsage,
   Pagination,
@@ -85,7 +87,7 @@ export class Sandbox {
     return this._resources
   }
 
-  /** The runtime the server actually resolved for this sandbox. */
+  /** The runtime the server reports for this sandbox, including `kernel` when it isn't the default. */
   get runtime(): Runtime | undefined {
     return this._runtime
   }
@@ -488,7 +490,7 @@ export interface CreateSandboxOpts {
   name?: string
   /** The resources to request. The server fills in defaults for anything you leave unset. */
   resources?: Resources
-  /** The runtime to use. Set exactly one of `named` or `imageRef`. */
+  /** The runtime to use: at most one of `named` or `imageRef`, and optionally a `kernel`. */
   runtime?: Runtime
   /**
    * Environment variables for the sandbox. The server merges these into every
@@ -574,10 +576,30 @@ function assertNoLegacyTimeoutMs(opts: object): void {
 }
 
 function runtimeToProto(runtime: Runtime): RuntimeProto {
+  const kernel = runtime.kernel !== undefined ? kernelToProto(runtime.kernel) : undefined
   if ('named' in runtime) {
-    return create(RuntimeSchema, {runtime: {case: 'named', value: runtime.named}})
+    return create(RuntimeSchema, {runtime: {case: 'named', value: runtime.named}, kernel})
   }
-  return create(RuntimeSchema, {runtime: {case: 'imageRef', value: runtime.imageRef}})
+  if ('imageRef' in runtime) {
+    return create(RuntimeSchema, {runtime: {case: 'imageRef', value: runtime.imageRef}, kernel})
+  }
+  return create(RuntimeSchema, {kernel})
+}
+
+function kernelToProto(kernel: Kernel): KernelProto {
+  const value = KernelProto[kernel.toUpperCase() as keyof typeof KernelProto]
+  // Only reachable through a cast; never fall back to the default kernel silently.
+  if (value === undefined || value === KernelProto.UNSPECIFIED) {
+    throw new TypeError(`unknown Kernel: ${kernel}`)
+  }
+  return value
+}
+
+// UNSPECIFIED (the default kernel) and values newer than this build map to undefined.
+function kernelFromProto(kernel: KernelProto | undefined): Kernel | undefined {
+  if (kernel === undefined || kernel === KernelProto.UNSPECIFIED) return undefined
+  const name = KernelProto[kernel]
+  return name === undefined ? undefined : (name.toLowerCase() as Kernel)
 }
 
 function architectureToProto(architecture: Architecture): ArchitectureProto {
@@ -603,10 +625,11 @@ function resourcesFromProto(sandbox: SandboxProto): Resources | undefined {
 }
 
 function runtimeFromProto(runtime: RuntimeProto | undefined): Runtime | undefined {
+  const kernel = kernelFromProto(runtime?.kernel)
   const r = runtime?.runtime
-  if (!r || r.case === undefined) return undefined
-  if (r.case === 'named') return {named: r.value}
-  return {imageRef: r.value}
+  if (!r || r.case === undefined) return kernel && {kernel}
+  if (r.case === 'named') return {named: r.value, ...(kernel && {kernel})}
+  return {imageRef: r.value, ...(kernel && {kernel})}
 }
 
 function snapshotRefToProto(snapshot: Snapshot | string): SnapshotRefProto {
