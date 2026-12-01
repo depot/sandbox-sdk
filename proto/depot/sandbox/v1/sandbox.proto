@@ -122,6 +122,16 @@ enum Architecture {
   ARCHITECTURE_ARM64 = 2;
 }
 
+// Guest kernel a sandbox boots.
+enum Kernel {
+  // Default zero value: the default guest kernel.
+  KERNEL_UNSPECIFIED = 0;
+  // A kernel that provides a working /dev/kvm without hardware nested
+  // virtualization. x86-64 only, and limited to organizations it is enabled
+  // for; otherwise the create fails.
+  KERNEL_PVM = 1;
+}
+
 // Compute resources for a sandbox. Every field is optional; leave a field unset
 // to take the server's default for that dimension. The defaults are currently
 // chosen by the server and not pinned here.
@@ -147,6 +157,10 @@ message Runtime {
     // An OCI image reference to boot the sandbox from.
     string image_ref = 2;
   }
+  // Guest kernel to boot. Independent of the `runtime` choice above: set it
+  // alone to boot the default image on that kernel. Leave unset for the
+  // default kernel.
+  Kernel kernel = 3;
 }
 
 // A sandbox and its current state, as returned by the lifecycle methods. Field

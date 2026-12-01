@@ -63,15 +63,29 @@ export interface Resources {
 }
 
 /**
- * Selects which runtime a sandbox boots into. Today the only supported option
- * is `imageRef`, an arbitrary OCI image reference.
+ * A non-default guest kernel for a sandbox.
+ *
+ * `'pvm'` boots a kernel that provides a working `/dev/kvm` without hardware
+ * nested virtualization. It is x86-64 only and in limited availability:
+ * create fails for `arm64` and for organizations it isn't enabled for.
+ */
+export type Kernel = 'pvm'
+
+/**
+ * Selects which runtime a sandbox boots into: an image, a guest kernel, or
+ * both. `imageRef` is an arbitrary OCI image reference. `kernel` works with
+ * either image choice, or alone to boot the default image on that kernel:
+ * `{kernel: 'pvm'}`.
  *
  * The `named` variant is reserved for a future catalog of curated runtimes
  * (for example `"node24"`) that the server would resolve by name. It is not
  * usable yet: the server currently rejects any `named` value, so do not set it
  * until the catalog ships.
  */
-export type Runtime = {readonly named: string} | {readonly imageRef: string}
+export type Runtime =
+  | {readonly named: string; readonly kernel?: Kernel}
+  | {readonly imageRef: string; readonly kernel?: Kernel}
+  | {readonly kernel: Kernel}
 
 /** A copy of a sandbox's files from {@link Sandbox.snapshot}, accepted by {@link Sandbox.create}. */
 export interface Snapshot {

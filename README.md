@@ -80,6 +80,30 @@ console.log(sandbox.architecture) // 'arm64'
 
 A custom `runtime.imageRef` must be hosted on `registry.depot.dev` on either architecture; any other registry fails create with `InvalidArgument`. For `arm64`, the image must also publish a `linux/arm64` variant. If it doesn't, create succeeds but the sandbox ends in the `failed` status when it boots.
 
+### Kernel
+
+Sandboxes don't expose hardware nested virtualization, so the default guest kernel has no usable `/dev/kvm`. Set `runtime.kernel` to `'pvm'` to boot a different guest kernel that provides a working `/dev/kvm` without it, for tools that need KVM such as the Android emulator or a microVM.
+
+```typescript
+import {createClient, Sandbox} from '@depot/sandbox'
+
+const client = createClient({token: process.env.DEPOT_TOKEN!})
+const sandbox = await Sandbox.create(client, {runtime: {kernel: 'pvm'}})
+
+const kvm = await sandbox.runCommand({cmd: 'ls', args: ['-l', '/dev/kvm'], sudo: true})
+await kvm.wait()
+console.log(await kvm.stdout())
+
+await sandbox.stop()
+```
+
+`kernel` is separate from the image: `{kernel: 'pvm'}` boots Depot's default image on the PVM kernel, and `{imageRef: '...', kernel: 'pvm'}` boots your own. Leaving it out keeps the default kernel, and nothing else about the sandbox changes.
+
+- **x86-64 only:** there is no PVM kernel for `arm64`.
+- **Limited availability:** the option is enabled per organization. Contact Depot to have it turned on.
+- **Rejections:** when the organization isn't enabled, or the sandbox asks for `arm64`, `Sandbox.create` fails with a `ConnectError` that carries the API's explanation in `rawMessage`. It never falls back to the default kernel.
+- **Performance:** in Depot's measurements on AMD hosts, commands run directly in the sandbox were not measurably slower on this kernel. Inside a nested guest (4 vCPUs, compared with the same benchmark run directly in a sandbox), CPU-bound work ran at the same speed (0.97x the time), but work that enters the guest kernel often was slower: about 2x for `stat` and small file writes, 5x to 6x for a minimal system call and for page faults, and about 8x for `fork`. Intel hosts were not measured.
+
 ### Snapshots
 
 `sandbox.snapshot()` captures a running sandbox's home directory (`/home/runner` on the default image), plus `/workspace` when it exists and is writable, into a snapshot. Pass the snapshot, or its `snapshotId`, to `Sandbox.create` to boot a new sandbox with those files restored before it starts running.
@@ -101,7 +125,7 @@ The new sandbox uses the snapshot's runtime and architecture unless you set `run
 This beta package currently includes:
 
 - `createClient`
-- `Sandbox.create` (including CI secrets, `architecture`, and `snapshot`), `Sandbox.get`, `Sandbox.list`, `Sandbox.listAll`
+- `Sandbox.create` (including CI secrets, `architecture`, `runtime.kernel`, and `snapshot`), `Sandbox.get`, `Sandbox.list`, `Sandbox.listAll`
 - `sandbox.stop`, `sandbox.kill`, `sandbox.setTimeout`, `sandbox.runCommand`, `sandbox.fs`, `sandbox.snapshot`
 - `SandboxCommandExecution.wait`, `logs`, `output`, `stdout`, and `stderr`
 - `FileSystem` helpers for common file operations
