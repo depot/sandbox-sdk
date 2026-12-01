@@ -444,8 +444,9 @@ function assertSandboxTypeContract(sandbox: Sandbox, client: SandboxClient): voi
   // @ts-expect-error a runtime must choose an image, a kernel, or both
   void Sandbox.create(client, {runtime: {}})
   void Sandbox.create(client, {runtime: {kernel: 'android'}})
+  void Sandbox.create(client, {snapshot: 'snap_1', runtime: {kernel: 'default'}})
   // @ts-expect-error not a kernel option
-  void Sandbox.create(client, {runtime: {kernel: 'default'}})
+  void Sandbox.create(client, {runtime: {kernel: 'kvm'}})
 }
 
 void assertSandboxTypeContract
@@ -492,7 +493,7 @@ test('sandbox.snapshot sends the sandbox ref and maps the returned Snapshot', as
           createdAt: timestampFromDate(CREATED_AT),
           sizeBytes: 2048n,
           fileCount: 3n,
-          runtime: {runtime: {case: 'imageRef', value: 'registry.depot.dev/x:y'}},
+          runtime: {runtime: {case: 'imageRef', value: 'registry.depot.dev/x:y'}, kernel: KernelProto.ANDROID},
           architecture: ArchitectureProto.ARM64,
         },
       }),
@@ -506,7 +507,7 @@ test('sandbox.snapshot sends the sandbox ref and maps the returned Snapshot', as
     createdAt: CREATED_AT,
     sizeBytes: 2048,
     fileCount: 3,
-    runtime: {imageRef: 'registry.depot.dev/x:y'},
+    runtime: {imageRef: 'registry.depot.dev/x:y', kernel: 'android'},
     architecture: 'arm64',
   })
 })
@@ -594,11 +595,20 @@ test('Sandbox.create sends the kernel alone or with either image choice', async 
   await Sandbox.create(recording.client, {runtime: {kernel: 'android'}})
   assert.equal(sent()?.kernel, KernelProto.ANDROID)
   assert.equal(createRequestHex(recording), '1a021802')
+
+  await Sandbox.create(recording.client, {snapshot: 'snap_1', runtime: {kernel: 'default'}})
+  assert.equal(sent()?.runtime.case, undefined)
+  assert.equal(sent()?.kernel, KernelProto.DEFAULT)
+  assert.equal(createRequestHex(recording), '1a02180362080a06736e61705f31')
+
+  await Sandbox.create(recording.client, {snapshot: 'snap_1'})
+  assert.equal(sent(), undefined, 'no kernel: the snapshot decides')
+  assert.equal(createRequestHex(recording), '62080a06736e61705f31')
 })
 
 test('Sandbox.create rejects an unknown kernel before any RPC', async () => {
   const recording = fakeClient({createSandbox: () => createResponse(makeSandbox())})
-  for (const kernel of ['default', 'unspecified', 'kvm']) {
+  for (const kernel of ['unspecified', 'kvm', 'hvm']) {
     const runtime = {kernel} as unknown as CreateSandboxOpts['runtime']
     await assert.rejects(Sandbox.create(recording.client, {runtime}), /unknown Kernel/)
   }
@@ -621,6 +631,7 @@ test('sandbox.runtime reports the kernel only when the server returns one', asyn
   })
   assert.deepEqual(await runtimeOf({runtime: imageRef}), {imageRef: 'img'})
   assert.deepEqual(await runtimeOf({runtime: imageRef, kernel: 99 as KernelProto}), {imageRef: 'img'})
+  assert.deepEqual(await runtimeOf({runtime: imageRef, kernel: KernelProto.DEFAULT}), {imageRef: 'img'})
   assert.equal(await runtimeOf({}), undefined)
   assert.equal(await runtimeOf(undefined), undefined)
 })
