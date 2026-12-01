@@ -90,7 +90,7 @@ import {createClient, Sandbox} from '@depot/sandbox'
 const client = createClient({token: process.env.DEPOT_TOKEN!})
 const sandbox = await Sandbox.create(client, {runtime: {kernel: 'pvm'}})
 
-const kvm = await sandbox.runCommand({cmd: 'ls', args: ['-l', '/dev/kvm'], sudo: true})
+const kvm = await sandbox.runCommand({cmd: '/bin/ls', args: ['-l', '/dev/kvm'], sudo: true})
 await kvm.wait()
 console.log(await kvm.stdout())
 
