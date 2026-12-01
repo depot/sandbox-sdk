@@ -519,10 +519,7 @@ export interface CreateSandboxOpts {
   configuration?: SandboxConfiguration
   /** CPU architecture to run on. Defaults to `amd64`. A custom `runtime` image without a matching variant fails at boot. */
   architecture?: Architecture
-  /**
-   * Boot from a {@link Snapshot} or snapshot id; `runtime`, its `kernel` included, and `architecture` default to the
-   * snapshot's.
-   */
+  /** Boot from a {@link Snapshot} or snapshot id; `runtime`, `kernel` and `architecture` default to the snapshot's. */
   snapshot?: Snapshot | string
 }
 
@@ -598,7 +595,7 @@ function kernelToProto(kernel: Kernel): KernelProto {
   return value
 }
 
-// The default kernel (UNSPECIFIED, or DEFAULT if a server ever echoes it) and values newer than this build map to undefined.
+// UNSPECIFIED (the default kernel) and values newer than this build map to undefined.
 function kernelFromProto(kernel: KernelProto | undefined): Kernel | undefined {
   if (kernel === undefined || kernel === KernelProto.UNSPECIFIED || kernel === KernelProto.DEFAULT) return undefined
   const name = KernelProto[kernel]
