@@ -632,6 +632,10 @@ test('Sandbox.create surfaces the API message when the kernel request is rejecte
       Code.FailedPrecondition,
     ),
     new ConnectError(
+      'runtime.kernel: The Android kernel option (kernel: android) was requested, but it is in limited availability and is not enabled for this organization. Contact https://depot.dev/help to request access, or remove the kernel option to use the default kernel.',
+      Code.FailedPrecondition,
+    ),
+    new ConnectError(
       'runtime.kernel: The PVM kernel (kernel: pvm) was requested, but it is only available on x86-64 (amd64) machines and this one is not. Use an amd64 machine or image, or remove the kernel option to use the default kernel.',
       Code.InvalidArgument,
     ),
