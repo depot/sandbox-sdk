@@ -18,6 +18,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./gen/*": {
+      "types": "./dist/gen/depot/sandbox/v1/*_pb.d.ts",
+      "import": "./dist/gen/depot/sandbox/v1/*_pb.js"
     }
   },
   "types": "./dist/index.d.ts",
