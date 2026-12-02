@@ -152,15 +152,18 @@ message Runtime {
   // one is rejected with FailedPrecondition when the organization does not have
   // access to it. `KERNEL_PVM` is x86-64 only and is rejected with
   // InvalidArgument when `architecture` is ARM64. A sandbox created from a
-  // snapshot does not take the kernel option of the snapshot's source sandbox;
-  // set it again on the create request.
+  // snapshot boots the kernel option of the snapshot's source sandbox unless
+  // the request sets one, and is rejected the same way when the organization
+  // does not have access to it; set `KERNEL_DEFAULT` to boot the default
+  // kernel instead.
   Kernel kernel = 3;
 }
 
 // Guest kernel option a sandbox boots with.
 enum Kernel {
-  // Default zero value. On a create request it means the default kernel; a
-  // returned sandbox carries it when it runs the default kernel.
+  // Default zero value. On a create request it means no choice: the kernel
+  // option of the snapshot the sandbox is created from, otherwise the default
+  // kernel. A returned sandbox or snapshot carries it for the default kernel.
   KERNEL_UNSPECIFIED = 0;
   // A kernel that provides `/dev/kvm` inside the sandbox without hardware
   // nested virtualization, so software that needs KVM, such as the Android
@@ -170,6 +173,9 @@ enum Kernel {
   // pressure stall information and the IPv6 stack are both on. Use it to run
   // Android as a container.
   KERNEL_ANDROID = 2;
+  // The default kernel, chosen explicitly. Use it on a create request to boot
+  // the default kernel from a snapshot whose source sandbox ran another option.
+  KERNEL_DEFAULT = 3;
 }
 
 // A sandbox and its current state, as returned by the lifecycle methods. Field
@@ -330,7 +336,8 @@ message CreateSandboxRequest {
   optional Architecture architecture = 10;
   // Skip the Depot Cache environment every command otherwise gets. Default: false.
   optional bool disable_depot_cache = 11;
-  // Snapshot whose files to restore before the sandbox is returned; `runtime` and `architecture` default to its own.
+  // Snapshot whose files to restore before the sandbox is returned; `runtime`, its kernel option included, and
+  // `architecture` default to its own.
   optional SnapshotRef snapshot = 12;
 }
 
@@ -441,7 +448,8 @@ message Snapshot {
   int64 size_bytes = 4;
   // Number of files, directories, and symlinks saved.
   int64 file_count = 5;
-  // Runtime the source sandbox ran, which a sandbox created from the snapshot uses by default.
+  // Runtime the source sandbox ran, its kernel option included, which a sandbox created from the snapshot uses by
+  // default.
   Runtime runtime = 6;
   // Architecture the source sandbox ran on, which a sandbox created from the snapshot uses by default.
   Architecture architecture = 7;

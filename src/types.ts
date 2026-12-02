@@ -70,8 +70,9 @@ export interface Resources {
  *   nested virtualization. x86-64 only: create fails for `arm64`.
  * - `'android'` boots the default kernel with the settings Android containers
  *   need (pressure stall information and the IPv6 stack on).
+ * - `'default'` overrides the option a snapshot recorded. Never reported back.
  */
-export type Kernel = 'pvm' | 'android'
+export type Kernel = 'pvm' | 'android' | 'default'
 
 /**
  * Selects which runtime a sandbox boots into: an image, a guest kernel, or

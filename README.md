@@ -109,7 +109,7 @@ await sandbox.stop()
 
 - **Limited availability:** both options are enabled per organization, each separately. Contact Depot to have one turned on.
 - **Rejections:** `Sandbox.create` fails with a `ConnectError` that carries the API's explanation in `rawMessage`: `FailedPrecondition` when the option isn't enabled for the organization, `InvalidArgument` when `'pvm'` is combined with `arm64`. It never falls back to the default kernel.
-- **Snapshots:** a sandbox created from a [snapshot](#snapshots) boots the default kernel unless you set `kernel` again.
+- **Snapshots:** a [snapshot](#snapshots) records the kernel option its source sandbox ran, in `snapshot.runtime.kernel`. A sandbox created from it boots that option unless you set `kernel` yourself, and create fails with `FailedPrecondition` if the option isn't enabled for the organization. Pass `{snapshot, runtime: {kernel: 'default'}}` to boot the default kernel instead.
 - **PVM performance:** in Depot's measurements on AMD hosts, commands run directly in the sandbox were not measurably slower on the PVM kernel. Inside a nested guest (4 vCPUs, compared with the same benchmark run directly in a sandbox), CPU-bound work ran at the same speed (0.97x the time), but work that enters the guest kernel often was slower: about 2x for `stat` and small file writes, 5x to 6x for a minimal system call and for page faults, and about 8x for `fork`. Intel hosts were not measured.
 
 ### Snapshots
@@ -126,7 +126,7 @@ console.log(await copy.fs().readFile('/home/runner/notes.txt', {encoding: 'utf8'
 
 `/workspace` is captured whole, dependencies included. In the home directory, caches and the default image's toolchains (such as `.nvm` and `.rustup`) are left out, so a toolchain version installed with `nvm` or `rustup` needs installing again in the copy. See the [SDK reference](https://depot.dev/docs/api/sandbox-sdk-reference#snapshot-a-sandbox) for the full list.
 
-The new sandbox uses the snapshot's runtime and architecture unless you set `runtime` yourself. Setting an `architecture` that differs from the snapshot's fails create with `InvalidArgument`. `sandbox.snapshot()` fails with `FailedPrecondition` on a sandbox whose [CI secrets](#ci-secrets) set `environment` or `repository`, because a snapshot doesn't carry that scope. Taking or restoring a snapshot needs `/bin/sh` and Node.js 22.19 or newer (as `node` on the `PATH`) on the sandbox image. Depot's default image has both. On an image without them, the call fails with `FailedPrecondition`.
+The new sandbox uses the snapshot's runtime and architecture unless you set `runtime` yourself, and its [kernel option](#kernel) unless you set `kernel`. Setting an `architecture` that differs from the snapshot's fails create with `InvalidArgument`. `sandbox.snapshot()` fails with `FailedPrecondition` on a sandbox whose [CI secrets](#ci-secrets) set `environment` or `repository`, because a snapshot doesn't carry that scope. Taking or restoring a snapshot needs `/bin/sh` and Node.js 22.19 or newer (as `node` on the `PATH`) on the sandbox image. Depot's default image has both. On an image without them, the call fails with `FailedPrecondition`.
 
 ## Beta Surface
 
