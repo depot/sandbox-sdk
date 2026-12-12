@@ -146,6 +146,19 @@ Other sandbox capabilities, such as piped stdin, command history, and pty suppor
 
 In this repository, the `depot.sandbox.v1` proto sources are vendored in `proto/`, and the generated TypeScript files are checked in under `src/gen`. The published package ships the compiled generated bindings so customers do not need a separate proto module.
 
+If you supply your own Connect transport, import the service descriptor directly. This avoids loading the SDK's Node.js HTTP/2 client:
+
+```typescript
+import {createClient, type Transport} from '@connectrpc/connect'
+import {SandboxService} from '@depot/sandbox/gen/sandbox'
+
+export function createSandboxRPC(transport: Transport) {
+  return createClient(SandboxService, transport)
+}
+```
+
+Your transport handles authentication and organization headers. The generated v1 modules are available under `@depot/sandbox/gen/`: `sandbox`, `command`, `filesystem`, `logs`, and `refs`. For example, import the protobuf `SandboxStatus` enum from `@depot/sandbox/gen/sandbox` and `FileType` from `@depot/sandbox/gen/filesystem`.
+
 After changing a proto, regenerate the TypeScript bindings:
 
 ```bash

@@ -18,6 +18,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./gen/*": {
+      "types": "./dist/gen/depot/sandbox/v1/*_pb.d.ts",
+      "import": "./dist/gen/depot/sandbox/v1/*_pb.js"
     }
   },
   "types": "./dist/index.d.ts",
@@ -30,7 +34,7 @@
     "fmt:check": "prettier --check .",
     "gen": "buf generate && prettier --write src/gen",
     "gen:check": "node scripts/check-generated.mjs",
-    "pack:check": "pnpm run build && node -e \"import('./dist/index.js').then((m) => { if (!m.createClient || !m.Sandbox) throw new Error('missing public exports') })\" && npm pack --dry-run",
+    "pack:check": "pnpm run build && node scripts/check-exports.mjs && npm pack --dry-run",
     "prepack": "pnpm run build",
     "test": "tsx --test src/*.test.ts && node --test scripts/*.test.mjs",
     "type-check": "tsc --noEmit",
